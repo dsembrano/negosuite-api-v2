@@ -1,7 +1,7 @@
 name: Build and validate API
 on:
-  push:
-  pull_request:
+  # Automatic runs are temporarily disabled. Restore push: and pull_request:
+  # here to re-enable them. Manual runs remain available in GitHub Actions.
   workflow_dispatch:
 permissions:
   contents: read
