@@ -47,6 +47,7 @@ public class SalesWorkflowAction
 }
 public class DeliveryInvoiceWrite
 {
+    public negosuite_api.Models.SalesEwtSelection EwtSelection { get; set; }
     [Required,StringLength(36)] public string RequestKey { get; set; }
     public string Kind { get; set; }
     public DateTime ReferenceDate { get; set; }
@@ -59,6 +60,7 @@ public class DeliveryInvoiceLineWrite { public int DeliveryId { get; set; } publ
 
 public class SalesOrderInvoiceWrite
 {
+    public negosuite_api.Models.SalesEwtSelection EwtSelection { get; set; }
     [Required,StringLength(36)] public string RequestKey { get; set; }
     public long Version { get; set; }
     public string Kind { get; set; }

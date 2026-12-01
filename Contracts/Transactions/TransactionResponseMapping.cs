@@ -395,6 +395,7 @@ internal sealed partial class TransactionResponseMapping
         if (value == null) return null;
         if (mapped.TryGetValue(value, out var existing)) return (CustomerDetailDto)existing;
         var result = new CustomerDetailDto();
+        result.DefaultSalesEwtCodeId = value.DefaultSalesEwtCodeId;
         mapped.Add(value, result);
         result.Id = value.Id;
         result.UserConfigId = value.UserConfigId;

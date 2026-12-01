@@ -19,6 +19,7 @@ public class ConfigDetailDto
     public int? IndustryId { get; set; }
     public string CompanyAbout { get; set; }
     public int? CountryId { get; set; }
+    public int? CreditableWithholdingTaxReceivableAccountId { get; set; }
     public int? ARTradeAccountId { get; set; }
     public short ARAgingBaseDate { get; set; }
     public bool ARAgingShowCurrent { get; set; }

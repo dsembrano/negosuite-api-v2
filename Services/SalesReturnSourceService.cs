@@ -31,6 +31,7 @@ public sealed class SalesReturnSourceService
     public async Task<ReturnSource> LoadAsync(int company,string kind,int id,CancellationToken ct)
     {
         Require(kind is "SI" or "SR","Select a Charge Invoice or Cash Invoice.");
+        if(kind=="SI") Require(!await SalesEwtFoundation.ReceiptProtected(db,id), "Returns against EWT invoices require withholding-aware return processing, which is not enabled. Do not change the invoice or withholding manually.",409);
         var workflowSnapshot=await SalesWorkflowService.ReturnSnapshot(db,company,kind,id,ct);
         if(workflowSnapshot!=null)return workflowSnapshot;
         var config=await db.Configs.AsNoTracking().SingleAsync(c=>c.Id==company,ct);

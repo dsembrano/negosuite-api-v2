@@ -12,6 +12,7 @@ internal static class CustomerMapping
         CreditLimit = value.CreditLimit,
         Tin = value.Tin,
         TaxRateId = value.TaxRateId,
+        DefaultSalesEwtCodeId = value.DefaultSalesEwtCodeId,
         PaymentTermId = value.PaymentTermId,
         Notes = value.Notes,
         BusinessStyle = value.BusinessStyle,

@@ -11,6 +11,10 @@ public class CustomerListCriteria
 
 public class CustomerWriteRequest
 {
+    private int? defaultSalesEwtCodeId;
+    public int? DefaultSalesEwtCodeId { get => defaultSalesEwtCodeId; set { defaultSalesEwtCodeId=value; DefaultSalesEwtCodeSpecified=true; } }
+    [System.Text.Json.Serialization.JsonIgnore] public bool DefaultSalesEwtCodeSpecified { get; private set; }
+
     public int Id { get; set; }
     public int UserConfigId { get; set; }
     public string Code { get; set; }

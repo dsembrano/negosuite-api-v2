@@ -358,6 +358,7 @@ internal static partial class TransactionWriteMapping
     };
     public static SalesInvoice Map(SalesInvoiceWriteRequest value) => value == null ? null : new SalesInvoice
     {
+        EwtSelection = value.EwtSelection,
         Id = value.Id,
         UserConfigId = value.UserConfigId,
         InvoiceNo = value.InvoiceNo,

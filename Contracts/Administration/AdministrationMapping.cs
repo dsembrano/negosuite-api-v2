@@ -20,6 +20,7 @@ public static class AdministrationMapping
         IndustryId = value.IndustryId,
         CompanyAbout = value.CompanyAbout,
         CountryId = value.CountryId,
+        CreditableWithholdingTaxReceivableAccountId = value.CreditableWithholdingTaxReceivableAccountId,
         ARTradeAccountId = value.ARTradeAccountId,
         ARAgingBaseDate = value.ARAgingBaseDate,
         ARAgingShowCurrent = value.ARAgingShowCurrent,

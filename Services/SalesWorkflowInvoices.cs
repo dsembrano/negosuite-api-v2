@@ -40,6 +40,7 @@ public sealed partial class SalesWorkflowService
         Require(selections.All(s=>s.Delivery.CustomerId==first.CustomerId&&s.Delivery.SupplierId==first.SupplierId&&s.Delivery.IsTaxExclusive==first.IsTaxExclusive&&s.Delivery.ResponsibilityCenterEntry==first.ResponsibilityCenterEntry&&s.Delivery.PaymentTermId==first.PaymentTermId),"Combine only deliveries with the same customer, supplier, terms, tax basis and responsibility centers.");
         var config=await db.Configs.AsNoTracking().SingleAsync(c=>c.Id==company,ct);Require(config.ARTradeAccountId.HasValue,"Configure Accounts Receivable Trade.");
         if(input.Kind=="SR"){Require(input.PaymentModeId.HasValue&&await db.PaymentModes.AnyAsync(m=>m.Id==input.PaymentModeId,ct),"Select a payment method.");Require(input.DepositToAccountId.HasValue&&await db.Accounts.AnyAsync(a=>a.Id==input.DepositToAccountId&&a.UserConfigId==company,ct),"Select a deposit account.");}
+        Require(input.Kind=="SI" || input.EwtSelection?.CodeId==null,"EWT applies only to Charge Invoices.");
         var number=await Number(company,input.Kind,input.ReferenceDate,ct);var amount=selections.Sum(s=>s.Slice.Amount);Require(amount>0,"Invoice amount must be positive.");
         var taxGroups=selections.Where(s=>s.Slice.TaxRateId.HasValue).GroupBy(s=>s.Slice.TaxSnapshot).Select(g=>new{taxRate=JObject.Parse(g.Key),amount=g.Sum(s=>s.Slice.TaxAmount)}).ToArray();var taxes=JsonConvert.SerializeObject(taxGroups);
         var now=DateTime.UtcNow;SalesInvoice si=null;SalesReceipt sr=null;int invoiceId;
@@ -47,6 +48,7 @@ public sealed partial class SalesWorkflowService
         {
             si=new(){UserConfigId=company,CustomerId=first.CustomerId,SupplierId=first.SupplierId,InvoiceNo=number,InvoiceDate=input.ReferenceDate,DueDate=input.DueDate,PaymentTermId=first.PaymentTermId,ShippingAddress=first.DeliveryAddress,InventoryLocationId=first.InventoryLocationId,ResponsibilityCenterEntry=first.ResponsibilityCenterEntry,Amount=amount,Balance=amount,DiscountAmount=selections.Sum(s=>s.Slice.DiscountAmount),Taxes=taxes,IsTaxExclusive=first.IsTaxExclusive,HasItemLevelDiscount=true,Status=1,PostedDate=now,CreatedDate=now,CreatedByUserId=actor.Id,LastUpdatedDate=now};
             foreach(var s in selections)si.SalesInvoiceDetails.Add(new(){ItemId=s.Slice.ItemId,Quantity=s.Slice.Quantity,Rate=s.Slice.Rate,Cost=s.Slice.Cost,Amount=s.Slice.GrossAmount,DiscountAmount=s.Slice.DiscountAmount,DiscountPercent=s.Slice.DiscountPercent,TaxRateId=s.Slice.TaxRateId,TaxAmount=s.Slice.TaxAmount,TaxExemptAmount=0,IsInventoryTransaction=s.Slice.TrackInventory,InventoryLocationId=s.Slice.InventoryLocationId,Notes=s.Slice.Description,Status=1,CreatedDate=now,CreatedByUserId=actor.Id,PostedDate=now});
+            await SalesEwtInvoices.PrepareWorkflow(db, actor, si, input.EwtSelection);
             db.SalesInvoices.Add(si);await db.SaveChangesAsync(ct);invoiceId=si.Id;
         }
         else
@@ -97,6 +99,7 @@ public sealed partial class SalesWorkflowService
     public async Task<object> CancelInvoice(User actor,string kind,int id,SalesWorkflowAction input,CancellationToken ct)
     {
         Demand(actor,kind,"canDelete");Require(kind is "SI" or "SR","Invalid invoice type.");var company=Company(actor);await using var tx=await LockCompanyAsync(db,company,ct);
+        if(kind=="SI") Require(!await db.SalesEwtAllocations.AnyAsync(a=>a.UserConfigId==company&&a.SalesInvoiceId==id,ct),"This invoice has EWT settlement history and cannot be cancelled.",409);
         var record=await db.SalesWorkflowInvoices.SingleOrDefaultAsync(r=>r.UserConfigId==company&&r.Kind==kind&&r.InvoiceId==id,ct);
         if(record==null){var result=await CancelDirect(actor,kind,id,input,ct);await tx.CommitAsync(ct);return result;}
         var snapshot=JsonConvert.DeserializeObject<ReturnSource>(record.ReturnSourceJson);PostedJournalValidator.DemandScope(actor.UserRole,snapshot.ResponsibilityCenterEntry);

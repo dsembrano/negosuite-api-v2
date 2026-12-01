@@ -116,6 +116,10 @@ public sealed class CustomerService
         else customer = new Customer { UserConfigId = companyId, CreatedDate = DateTime.Now };
         var error = await ValidateAsync(companyId, input, customer, ct);
         if (error != null) return (null, error, false);
+        if (input.DefaultSalesEwtCodeSpecified && input.DefaultSalesEwtCodeId != customer.DefaultSalesEwtCodeId) {
+            if (!await SalesEwtFoundation.ValidDefault(db, companyId, input.DefaultSalesEwtCodeId)) return (null, "Select an active EWT code in this company.", false);
+            customer.DefaultSalesEwtCodeId = input.DefaultSalesEwtCodeId;
+        }
         customer.Code = input.Code; customer.Name = input.Name; customer.Tin = input.Tin;
         customer.CreditLimit = input.CreditLimit; customer.TaxRateId = input.TaxRateId; customer.PaymentTermId = input.PaymentTermId;
         customer.Notes = input.Notes; customer.BusinessStyle = input.BusinessStyle; customer.Status = input.Status;

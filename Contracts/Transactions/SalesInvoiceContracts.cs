@@ -7,6 +7,7 @@ namespace negosuite_api.Contracts.Transactions;
 
 public class SalesInvoiceWriteRequest
 {
+    public negosuite_api.Models.SalesEwtSelection EwtSelection { get; set; }
     public int Id { get; set; }
     public int UserConfigId { get; set; }
     public string InvoiceNo { get; set; }
@@ -78,6 +79,19 @@ public sealed class SalesInvoiceLineRequest
 
 public sealed class SalesInvoiceDetailDto
 {
+    public int EwtRevision { get; set; }
+    public int? SalesEwtCodeId { get; set; }
+    public string EwtSelectionState { get; set; }
+    public int? EwtCodeRevision { get; set; }
+    public string EwtCode { get; set; }
+    public string EwtDescription { get; set; }
+    public string EwtAtc { get; set; }
+    public decimal? EwtRate { get; set; }
+    public decimal? EwtBase { get; set; }
+    public decimal? ExpectedEwtAmount { get; set; }
+    public decimal? NetAmountPayable { get; set; }
+    public int? EwtCalculationVersion { get; set; }
+
     public bool IsDeliveryBased { get; set; }
     public int Id { get; set; }
     public int UserConfigId { get; set; }

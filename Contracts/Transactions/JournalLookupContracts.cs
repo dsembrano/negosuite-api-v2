@@ -15,6 +15,11 @@ public sealed class JournalLookupCriteria
 
 public sealed class UnpaidInvoiceDto
 {
+    public int? SalesInvoiceId { get; set; }
+    public bool HasEwt { get; set; }
+    public int EwtInvoiceRevision { get; set; }
+    public decimal RemainingExpectedEwt { get; set; }
+
     public int JournalEntryId { get; set; }
     public string InvoiceNo { get; set; }
     public DateTime InvoiceDate { get; set; }

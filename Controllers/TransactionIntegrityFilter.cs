@@ -32,6 +32,8 @@ public sealed class TransactionIntegrityFilter(negosuiteContext db) : IAsyncActi
             "StockIssuancesController" => "4430", _ => null
         };
         var method = context.HttpContext.Request.Method;
+        if (context.ActionDescriptor.RouteValues.TryGetValue("action", out var ewtAction) &&
+            ewtAction is "PreviewEwt" or "PostEwtReceipt" or "PutEwtReceipt" or "DeleteEwtReceipt") { await next(); return; }
         if (module == null || method is not ("POST" or "PUT" or "DELETE")) { await next(); return; }
         var ct = context.HttpContext.RequestAborted;
         ActionExecutedContext completed = null;
@@ -62,7 +64,9 @@ public sealed class TransactionIntegrityFilter(negosuiteContext db) : IAsyncActi
                 Set(input, "CreatedDate", Get(before, "CreatedDate"));
                 Set(input, "LastUpdatedByUserId", before == null ? null : actor.Id);
             }
+            await SalesEwtGuards.LegacyWrite(db, name, company, id, input, ct);
             var oldJournals = Journals(before).ToArray();
+            await SalesEwtGuards.LegacyWrite(db, name, company, 0, before, ct);
             PostedJournalValidator.DemandScope(actor.UserRole, (string)Get(before, "ResponsibilityCenterEntry"));
             foreach (var journal in oldJournals) PostedJournalValidator.DemandScope(actor.UserRole, journal.ResponsibilityCenterEntry);
             await ValidateReturnSourceDeletionAsync(name, method, company, id, input, ct);

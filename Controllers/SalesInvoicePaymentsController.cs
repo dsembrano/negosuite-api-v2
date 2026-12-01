@@ -61,8 +61,68 @@ namespace negosuite_api.Controllers
         {
             if (!CompanyId.HasValue) return Unauthorized();
             var result = await service.GetAsync(CompanyId.Value, id, cancellationToken);
-            return result == null ? NotFound() : new TransactionResponseMapping().Map(result);
+            if (result == null) return NotFound();
+            var salesInvoicePayment = result;
+            salesInvoicePayment.EwtAllocations = await _context.SalesEwtAllocations.AsNoTracking()
+                .Where(e => e.SalesInvoicePaymentId == id && e.UserConfigId == salesInvoicePayment.UserConfigId).OrderBy(e => e.Id).ToArrayAsync();
+            salesInvoicePayment.ConfirmedEwtAmount = salesInvoicePayment.EwtAllocations
+                .Sum(e => e.Status == "Confirmed" || e.Status == "Reversed" ? e.Amount : e.Status == "Reversal" ? -e.Amount : 0);
+            if (salesInvoicePayment.EwtAllocations.Length > 0)
+            {
+                var allocation = salesInvoicePayment.EwtAllocations[0];
+                var invoice = await _context.SalesInvoices.AsNoTracking().SingleAsync(e => e.Id == allocation.SalesInvoiceId);
+                salesInvoicePayment.EwtInvoiceRevision = invoice.EwtRevision;
+                salesInvoicePayment.EwtAvailableAmount = (invoice.ExpectedEwtAmount ?? 0) - await _context.SalesEwtAllocations.Where(e => e.SalesInvoiceId == invoice.Id && e.Status == "Confirmed" && e.SalesInvoicePaymentId != id).SumAsync(e => e.Amount);
+                var allocationIds = salesInvoicePayment.EwtAllocations.Select(e => e.Id).ToArray();
+                salesInvoicePayment.EwtEditProtected = salesInvoicePayment.EwtAllocations.Any(e => e.Status != "Confirmed") || await (
+                    from link in _context.SalesEwtCertificateAllocations
+                    join cert in _context.SalesEwtCertificates on link.SalesEwtCertificateId equals cert.Id
+                    where allocationIds.Contains(link.SalesEwtAllocationId) && link.VoidedDate == null && cert.Status == "Verified"
+                    select link.Id).AnyAsync();
+                if (salesInvoicePayment.Status != -1) salesInvoicePayment.JournalEntries = salesInvoicePayment.JournalEntries.Where(e => e.Status == 1).ToList();
+                var invoiceIds = salesInvoicePayment.JournalEntries.Where(e => e.PaymentToJournalEntry?.SalesInvoiceId != null)
+                    .Select(e => e.PaymentToJournalEntry.SalesInvoiceId.Value).Distinct().ToArray();
+                salesInvoicePayment.EwtInvoiceStates = await _context.SalesInvoices.AsNoTracking().Where(e => invoiceIds.Contains(e.Id)).Select(e => new EwtReceiptInvoiceState {
+                    SalesInvoiceId = e.Id, HasEwt = e.SalesEwtCodeId != null, InvoiceRevision = e.EwtRevision,
+                    AvailableEwt = (e.ExpectedEwtAmount ?? 0) - (_context.SalesEwtAllocations.Where(a => a.SalesInvoiceId == e.Id && a.Status == "Confirmed" && a.SalesInvoicePaymentId != id).Sum(a => (decimal?)a.Amount) ?? 0)
+                }).ToArrayAsync();
+            }
+            return new TransactionResponseMapping().Map(result);
         }
+        // Item Level Adjustment EWT: retain the ordinary receipt response contract.
+        [HttpPut("{id}/ewt")]
+        public async Task<ActionResult<SalesInvoicePaymentDetailDto>> PutEwtReceipt(int id, EwtSettlementRequest request)
+        {
+            try
+            {
+                var service = new Services.SalesEwtSettlements(_context, HttpContext);
+                if (request.Lines != null) await service.ReallocateReceipt(id, request);
+                else await service.Post(request, id);
+                return await GetSalesInvoicePayment(id);
+            }
+            catch (Services.SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
+            catch (DbUpdateException) { return Conflict("Receipt changed or could not be saved. Reload before retrying."); }
+        }
+        [HttpDelete("{id}/ewt")]
+        public async Task<IActionResult> DeleteEwtReceipt(int id, int userConfigId, int revision)
+        {
+            try { await new Services.SalesEwtSettlements(_context, HttpContext).DeleteReceipt(id, userConfigId, revision); return NoContent(); }
+            catch (Services.SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
+            catch (DbUpdateException) { return Conflict("Receipt changed. Reload before deleting."); }
+        }
+        [HttpPost("ewt")]
+        public async Task<ActionResult<SalesInvoicePaymentDetailDto>> PostEwtReceipt(EwtSettlementRequest request)
+        {
+            try
+            {
+                var allocation = await new Services.SalesEwtSettlements(_context, HttpContext).Post(request);
+                return await GetSalesInvoicePayment(allocation.SalesInvoicePaymentId);
+            }
+            catch (Services.SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
+            catch (DbUpdateConcurrencyException) { return Conflict("Receipt or invoice changed. Reload before posting."); }
+            catch (DbUpdateException) { return Conflict("Receipt could not be saved. Retry with the same receipt number and request key."); }
+        }
+
         [HttpPut("{id}")]
         public async Task<IActionResult> PutSalesInvoicePayment(int id, SalesInvoicePaymentUpdateRequest request)
         {

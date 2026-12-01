@@ -4,6 +4,7 @@ namespace negosuite_api.Contracts.Customers;
 
 public class CustomerDetailDto
 {
+    public int? DefaultSalesEwtCodeId { get; set; }
     public int Id { get; set; }
     public int UserConfigId { get; set; }
     public string Code { get; set; }

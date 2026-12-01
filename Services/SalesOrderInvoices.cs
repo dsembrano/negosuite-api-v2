@@ -57,7 +57,7 @@ public sealed partial class SalesWorkflowService
         await PostCore(actor,"DR",delivery.Id,new(){Version=delivery.Version},ct);
         await InvoiceCore(actor,new()
         {
-            RequestKey=input.RequestKey,Kind=input.Kind,ReferenceDate=input.ReferenceDate,DueDate=input.DueDate,
+            RequestKey=input.RequestKey,Kind=input.Kind,ReferenceDate=input.ReferenceDate,DueDate=input.DueDate,EwtSelection=input.EwtSelection,
             PaymentModeId=input.PaymentModeId,DepositToAccountId=input.DepositToAccountId,
             Lines=delivery.Lines.Select(l=>new DeliveryInvoiceLineWrite{DeliveryId=delivery.Id,LineId=l.Id,Quantity=l.Quantity}).ToList()
         },ct,hash);

@@ -89,6 +89,9 @@ namespace negosuite_api.Controllers
                 return Conflict($"Sales Invoice# {salesInvoice.InvoiceNo} already exist.");
             }
 
+            var ewtExisting = await _context.SalesInvoices.AsNoTracking().SingleAsync(e => e.Id == id && e.UserConfigId == CompanyId);
+            try { if (salesInvoice.EwtSelection?.CodeId != null || ewtExisting.SalesEwtCodeId != null) await SalesInvoicePrecision.Prepare(_context, salesInvoice, ewtExisting); await SalesEwtInvoices.Prepare(_context, HttpContext, salesInvoice, ewtExisting); }
+            catch (SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
             salesInvoice.LastUpdatedDate = DateTime.Now;
 
             if (salesInvoice.Balance < 0)
@@ -149,6 +152,7 @@ namespace negosuite_api.Controllers
             }
 
             _context.Entry(salesInvoice).State = EntityState.Modified;
+            _context.Entry(salesInvoice).Property(e => e.EwtRevision).OriginalValue = ewtExisting.EwtRevision;
 
             try
             {
@@ -180,6 +184,8 @@ namespace negosuite_api.Controllers
             if (salesInvoice.Id != 0) return BadRequest("New invoice ID must be zero or omitted.");
             var validationError = await invoices.ValidateWriteAsync(CompanyId.Value, null, salesInvoice, HttpContext.RequestAborted);
             if (validationError != null) return BadRequest(validationError);
+            try { if (salesInvoice.EwtSelection?.CodeId != null) await SalesInvoicePrecision.Prepare(_context, salesInvoice); await SalesEwtInvoices.Prepare(_context, HttpContext, salesInvoice); }
+            catch (SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
             // check if auto reference number ///////////////////////////////////////////////////////////
             var referenceNo = GetNextTransactionNo(salesInvoice.UserConfigId);
             if (referenceNo != null) salesInvoice.InvoiceNo = referenceNo;
@@ -262,6 +268,17 @@ namespace negosuite_api.Controllers
             }
 
             return NoContent();
+        }
+
+        [HttpPost("ewt-preview")]
+        public async Task<ActionResult<SalesEwtPreview>> PreviewEwt(SalesInvoiceCreateRequest request)
+        {
+            if (CompanyId != request.UserConfigId) return Forbid();
+            var invoice = TransactionWriteMapping.Map(request);
+            var existing = invoice.Id == 0 ? null : await _context.SalesInvoices.AsNoTracking().SingleOrDefaultAsync(e => e.Id == invoice.Id && e.UserConfigId == CompanyId);
+            if (invoice.Id != 0 && existing == null) return NotFound();
+            try { return Ok(await SalesEwtInvoices.Prepare(_context, HttpContext, invoice, existing, true)); }
+            catch (SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
         }
 
         private bool SalesInvoiceExists(int id)

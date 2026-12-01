@@ -36,6 +36,14 @@ public sealed class SalesInvoicePaymentJournalRequest : TransactionJournalReques
 
 public sealed class SalesInvoicePaymentDetailDto
 {
+    public negosuite_api.Models.SalesEwtAllocation[] EwtAllocations { get; set; }
+    public decimal ConfirmedEwtAmount { get; set; }
+    public decimal TotalSettlementAmount { get; set; }
+    public int? EwtInvoiceRevision { get; set; }
+    public decimal? EwtAvailableAmount { get; set; }
+    public bool EwtEditProtected { get; set; }
+    public negosuite_api.Models.EwtReceiptInvoiceState[] EwtInvoiceStates { get; set; }
+
     public int Id { get; set; }
     public int UserConfigId { get; set; }
     public string ReferenceNo { get; set; }

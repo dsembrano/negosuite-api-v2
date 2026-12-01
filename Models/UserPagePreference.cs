@@ -19,6 +19,7 @@ public partial class negosuiteContext
 
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
+        ConfigureSalesEwt(modelBuilder);
         ConfigureSalesReturns(modelBuilder);
         ConfigureSalesWorkflow(modelBuilder);
         ConfigurePurchaseWorkflow(modelBuilder);
