@@ -72,13 +72,43 @@ public class AuthEmailTests
         Assert.Equal(5, refreshed.Count); Assert.False(refreshed.ContainsKey("userLog")); Assert.Equal(first["refreshToken"].GetValue<string>(), refreshed["refreshToken"].GetValue<string>());
         foreach (var payload in new object[] { new { password = "Original123!" }, new { email = user.Email }, new { email = user.Email, password = "x", platformVersion = new string('x', 21) } })
             Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PostAsJsonAsync("/api/auth/sign-in", payload)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsJsonAsync("/api/auth/sign-in", new { email = user.Email, password = "bad" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.PostAsJsonAsync("/api/auth/sign-in", new { email = user.Email, password = "bad" })).StatusCode);
         var log = await f.Db.UserLogs.SingleAsync(l => l.RefreshToken == first["refreshToken"].GetValue<string>());
         log.ExpiryDate = null; await f.Db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.PostAsJsonAsync("/api/auth/refresh-access-token", new { refreshToken = log.RefreshToken })).StatusCode);
         await Ok(await host.Client.PostAsJsonAsync("/api/auth/change-password", new { email = user.Email, password = "Original123!", newPassword = "Changed123!" }));
         Assert.All(await f.Db.UserLogs.AsNoTracking().ToListAsync(), l => Assert.True(l.IsRevoked));
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.Client.PostAsJsonAsync("/api/auth/refresh-access-token", new { refreshToken = second["refreshToken"].GetValue<string>() })).StatusCode);
+    }
+
+    [MySqlFact]
+    public async Task Rejected_sign_in_returns_401_without_throwing_or_creating_sessions()
+    {
+        await using var f = await BillPaymentTests.Fixture.Start(); using var host = Host(f, new()); var user = await Actor(f, host);
+        host.Client.DefaultRequestHeaders.Authorization = null;
+        user.Username = "login-test";
+        await f.Db.SaveChangesAsync();
+        var sessionCount = await f.Db.UserLogs.CountAsync();
+        using var scope = host.Server.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<AuthService>();
+
+        async Task Rejected(negosuite_api.Contracts.Auth.SignInRequest input)
+        {
+            // Direct service invocation ensures the exception filter cannot hide a thrown rejection.
+            Assert.Null(await service.SignInAsync(input, CancellationToken.None));
+            using var response = await host.Client.PostAsJsonAsync("/api/auth/sign-in", input);
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.Equal("Invalid email or password.", await response.Content.ReadAsStringAsync());
+            Assert.Equal(sessionCount, await f.Db.UserLogs.CountAsync());
+        }
+
+        await Rejected(new() { Email = user.Email, Password = "wrong" });
+        await Rejected(new() { UserName = user.Username, Password = "wrong" });
+        await Rejected(new() { Email = "missing@example.test", Password = "Original123!" });
+        await Rejected(new() { UserName = "missing-user", Password = "Original123!" });
+        user.Status = false;
+        await f.Db.SaveChangesAsync();
+        await Rejected(new() { Email = user.Email, Password = "Original123!" });
     }
 
     [MySqlFact]

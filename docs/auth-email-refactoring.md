@@ -6,6 +6,8 @@ Dedicated request/response DTOs are in `Contracts/Auth` and `Contracts/Email`. T
 
 ## Retained routes and behavior
 
+Sign-in credential rejection now returns HTTP 401 with the existing message body `Invalid email or password.`, instead of the legacy 404. Wrong passwords, unknown accounts and inactive accounts have the same response. These are normal service outcomes and no longer throw `AdministrationException`. The V2 sign-in page already maps 401 to its invalid-credentials feedback; other clients that specifically handle 404 for sign-in should handle 401 instead. Successful login responses and malformed-request validation are unchanged.
+
 | Route | Behavior |
 | --- | --- |
 | `POST /api/auth/sign-in` | Username or email/password; returns `user`, `accessToken`, `refreshToken`, `tokenType`, `userLog`, `appVersion` |

@@ -55,7 +55,7 @@ public class MySqlCompatibilityTests
             Assert.Equal(created, await db.Customers.AsNoTracking().Where(c => c.UserConfigId == config.Id).Select(c => c.CreatedDate).SingleAsync());
 
             var invalid = await host.Client.PostAsJsonAsync("/api/auth/sign-in", new { userName = "phase3", password = "wrong", platform = "web" });
-            Assert.Equal(HttpStatusCode.NotFound, invalid.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
             var login = await host.Client.PostAsJsonAsync("/api/auth/sign-in", new { userName = "phase3", password = "test-password", platform = "web" });
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);
             var session = await login.Content.ReadFromJsonAsync<JsonElement>();

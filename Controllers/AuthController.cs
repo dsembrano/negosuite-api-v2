@@ -13,7 +13,14 @@ public class AuthController : ControllerBase
     private readonly AuthService service;
     public AuthController(AuthService service) => this.service = service;
     [AllowAnonymous, HttpPost("sign-in")]
-    public async Task<ActionResult<SignInResponse>> SignIn(SignInRequest input, CancellationToken ct) => Ok(await service.SignInAsync(input, ct));
+    [ProducesResponseType(typeof(SignInResponse), 200)]
+    [ProducesResponseType(typeof(string), 401)]
+    public async Task<ActionResult<SignInResponse>> SignIn(SignInRequest input, CancellationToken ct)
+    {
+        var session = await service.SignInAsync(input, ct);
+        if (session == null) return Unauthorized("Invalid email or password.");
+        return Ok(session);
+    }
     [AllowAnonymous, HttpPost("refresh-access-token")]
     public async Task<ActionResult<AuthSessionResponse>> Refresh(RefreshAccessTokenRequest input, CancellationToken ct)
     {

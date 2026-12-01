@@ -32,6 +32,7 @@ public sealed class AuthService
             UserRoleId = user.UserRoleId, UserRole = user.UserRole != null && (user.UserRole.UserConfigId == null || user.UserRole.UserConfigId == user.ConfigId)
                 ? AdministrationMapping.ToDto(user.UserRole) : null, UserUIConfig = user.UserUIConfig };
     }
+    // Null represents rejected credentials; an unsuccessful login is an expected outcome.
     public async Task<SignInResponse> SignInAsync(SignInRequest input, CancellationToken ct)
     {
         Require(!string.IsNullOrWhiteSpace(input.UserName) || !string.IsNullOrWhiteSpace(input.Email), "Email or username is required.");
@@ -39,8 +40,9 @@ public sealed class AuthService
         var email = input.Email?.Trim(); var username = input.UserName?.Trim(); var hash = PasswordSecurity.Hash(input.Password);
         var id = await db.Users.AsNoTracking().Where(u => u.Status && (!string.IsNullOrEmpty(username) ? u.Username == username : u.Email == email) && u.Password == hash)
             .Select(u => (int?)u.Id).FirstOrDefaultAsync(ct);
-        Require(id.HasValue, "Invalid email or password.", 404);
-        var user = await UserAsync(id.Value, ct); Require(user != null, "Invalid email or password.", 404);
+        if (!id.HasValue) return null;
+        var user = await UserAsync(id.Value, ct);
+        if (user == null) return null;
         var token = tokens.Access(user.Id); var refresh = tokens.Refresh();
         var version = await GetAppVersionAsync(ct);
         var log = new UserLog { UserId = user.Id, Name = user.Name, Email = user.Email, Platform = input.Platform,
