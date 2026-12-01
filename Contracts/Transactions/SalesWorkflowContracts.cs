@@ -56,3 +56,20 @@ public class DeliveryInvoiceWrite
     public List<DeliveryInvoiceLineWrite> Lines { get; set; } = new();
 }
 public class DeliveryInvoiceLineWrite { public int DeliveryId { get; set; } public int LineId { get; set; } public decimal Quantity { get; set; } }
+
+public class SalesOrderInvoiceWrite
+{
+    [Required,StringLength(36)] public string RequestKey { get; set; }
+    public long Version { get; set; }
+    public string Kind { get; set; }
+    public DateTime ReferenceDate { get; set; }
+    public DateTime DueDate { get; set; }
+    public int? PaymentModeId { get; set; }
+    public int? DepositToAccountId { get; set; }
+    [Required] public List<SalesOrderInvoiceLineWrite> Lines { get; set; } = new();
+}
+public class SalesOrderInvoiceLineWrite
+{
+    public int LineId { get; set; }
+    public decimal Quantity { get; set; }
+}

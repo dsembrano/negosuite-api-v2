@@ -66,9 +66,9 @@ public sealed partial class SalesWorkflowService(negosuiteContext db)
     async Task<Dictionary<int,decimal>> Consumed(int company,string kind,int id,CancellationToken ct)
         =>await (from h in db.DocumentRelationships where h.UserConfigId==company&&h.SourceDocumentType==kind&&h.SourceDocumentId==id&&h.Status==1
                  from l in h.Lines select l).GroupBy(l=>l.SourceLineId).Select(g=>new{Id=g.Key,Quantity=g.Sum(l=>l.Quantity)}).ToDictionaryAsync(x=>x.Id,x=>x.Quantity,ct);
-    public async Task<object> Get(User actor,string kind,int id,CancellationToken ct)
+    public async Task<object> Get(User actor,string kind,int id,CancellationToken ct,bool print=false)
     {
-        Demand(actor,kind,"canView","canCreate","canEdit");var r=await Find(actor,kind,id,ct);var used=await Consumed(r.UserConfigId,kind,id,ct);
+        Demand(actor,kind,print?new[]{"canPrint"}:new[]{"canView","canCreate","canEdit"});var r=await Find(actor,kind,id,ct);var used=await Consumed(r.UserConfigId,kind,id,ct);
         var incoming=await db.DocumentRelationships.AsNoTracking().Include(x=>x.Lines).Where(x=>x.UserConfigId==r.UserConfigId&&x.TargetDocumentType==kind&&x.TargetDocumentId==id).ToListAsync(ct);
         var status=r.Status==-1?"CANCELLED":r.Status==0?"DRAFT":kind=="QT"?(r.ExpirationDate<DateTime.Today?"EXPIRED":used.Count>0?"CONVERTED":r.Disposition??"OPEN"):kind=="DR"?(used.Count==0?"POSTED":r.Lines.All(l=>used.GetValueOrDefault(l.Id)>=l.Quantity)?"INVOICED":"PARTIALLY_INVOICED"):(used.Count==0?"OPEN":r.Lines.All(l=>used.GetValueOrDefault(l.Id)>=l.Quantity)?"DELIVERED":"PARTIALLY_DELIVERED");
         var invoiced=new Dictionary<int,decimal>();
@@ -108,11 +108,19 @@ public sealed partial class SalesWorkflowService(negosuiteContext db)
     }
     public async Task<object> Save(User actor,string kind,int? id,SalesWorkflowWrite input,CancellationToken ct)
     {
+        await using var tx=await LockCompanyAsync(db,Company(actor),ct);
+        var row=await SaveCore(actor,kind,id,input,ct);
+        await tx.CommitAsync(ct);
+        return await Get(actor,kind,row.Id,ct);
+    }
+    // Caller owns the company lock and transaction, including combined fulfillment posting.
+    async Task<SalesWorkflowDocument> SaveCore(User actor,string kind,int? id,SalesWorkflowWrite input,CancellationToken ct)
+    {
         Demand(actor,kind,id.HasValue?"canEdit":"canCreate");var company=Company(actor);Require(input!=null&&Guid.TryParse(input.RequestKey,out _),"A request key is required.");Date(input.ReferenceDate);
         Require(input.Lines is {Count:>0}&&input.Lines.Count<=500&&input.Lines.All(l=>l!=null),"Add 1 to 500 complete lines.");
-        await using var tx=await LockCompanyAsync(db,company,ct);await Available(actor,kind,ct);
+        await Available(actor,kind,ct);
         var hash=Hash(input);
-        if(!id.HasValue){var previous=await db.SalesWorkflowDocuments.AsNoTracking().SingleOrDefaultAsync(x=>x.UserConfigId==company&&x.RequestKey==input.RequestKey,ct);if(previous!=null){Require(previous.Kind==kind&&previous.RequestHash==hash,"Request key was used for different data.",409);return await Get(actor,kind,previous.Id,ct);}}
+        if(!id.HasValue){var previous=await db.SalesWorkflowDocuments.AsNoTracking().SingleOrDefaultAsync(x=>x.UserConfigId==company&&x.RequestKey==input.RequestKey,ct);if(previous!=null){Require(previous.Kind==kind&&previous.RequestHash==hash,"Request key was used for different data.",409);return await Find(actor,kind,previous.Id,ct);}}
         var row=id.HasValue?await Find(actor,kind,id.Value,ct):new SalesWorkflowDocument{UserConfigId=company,Kind=kind,RequestKey=input.RequestKey,RequestHash=hash,CreatedDate=DateTime.UtcNow,CreatedByUserId=actor.Id};
         Require(row.Status==0,"Only drafts can be edited.");Require(!id.HasValue||row.Version==input.Version,"Document changed. Reload it.",409);
         Require(await db.Customers.AnyAsync(x=>x.Id==input.CustomerId&&x.UserConfigId==company,ct),"Invalid customer.");
@@ -168,7 +176,7 @@ public sealed partial class SalesWorkflowService(negosuiteContext db)
         {
             var source=group.First().Source;db.DocumentRelationships.Add(new(){UserConfigId=company,SourceDocumentType=source.Kind,SourceDocumentId=source.Id,TargetDocumentType=kind,TargetDocumentId=row.Id,CreatedDate=DateTime.UtcNow,CreatedByUserId=actor.Id,Lines=group.Select(s=>new DocumentLineRelationship{SourceLineId=s.Line.Id,TargetLineId=s.Target.Id,Quantity=s.Target.Quantity,CreatedDate=DateTime.UtcNow,CreatedByUserId=actor.Id}).ToList()});
         }
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return await Get(actor,kind,row.Id,ct);
+        await db.SaveChangesAsync(ct);return row;
     }
     static void CopyCommercial(SalesWorkflowLine source,SalesWorkflowLine target,decimal used,decimal quantity)
     {
@@ -189,8 +197,15 @@ public sealed partial class SalesWorkflowService(negosuiteContext db)
     }
     public async Task<object> Post(User actor,string kind,int id,SalesWorkflowAction input,CancellationToken ct)
     {
-        var company=Company(actor);await using var tx=await LockCompanyAsync(db,company,ct);var row=await Find(actor,kind,id,ct);Demand(actor,kind,row.CreatedByUserId==actor.Id?new[]{"canCreate","canEdit"}:new[]{"canEdit"});
-        if(row.Status==1)return await Get(actor,kind,id,ct);
+        await using var tx=await LockCompanyAsync(db,Company(actor),ct);
+        await PostCore(actor,kind,id,input,ct);
+        await tx.CommitAsync(ct);
+        return await Get(actor,kind,id,ct);
+    }
+    async Task PostCore(User actor,string kind,int id,SalesWorkflowAction input,CancellationToken ct)
+    {
+        var company=Company(actor);var row=await Find(actor,kind,id,ct);Demand(actor,kind,row.CreatedByUserId==actor.Id?new[]{"canCreate","canEdit"}:new[]{"canEdit"});
+        if(row.Status==1)return;
         Require(row.Status==0&&row.Version==input.Version,"Only the current draft can be posted.",409);await Available(actor,kind,ct);await ValidateSources(actor,row,ct);
         if(kind=="DR")
         {
@@ -208,9 +223,9 @@ public sealed partial class SalesWorkflowService(negosuiteContext db)
         }
         row.Status=1;row.Disposition="OPEN";row.Version++;row.PostedDate=DateTime.UtcNow;row.PostedByUserId=actor.Id;row.Amount=row.Lines.Sum(l=>l.Amount);row.DiscountAmount=row.Lines.Sum(l=>l.DiscountAmount);row.TaxAmount=row.Lines.Sum(l=>l.TaxAmount);
         var journals=await (from p in db.SalesPostingRecords where p.UserConfigId==company&&p.DocumentType==kind&&p.DocumentId==id join j in db.JournalEntries on p.JournalEntryId equals j.Id select j).ToArrayAsync(ct);
-        await new PostedJournalValidator(db).ValidateAsync(company,row,journals,actor.UserRole,ct);await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return await Get(actor,kind,id,ct);
+        await new PostedJournalValidator(db).ValidateAsync(company,row,journals,actor.UserRole,ct);await db.SaveChangesAsync(ct);
     }
-    async Task RequireViews(CancellationToken ct)=>Require(await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM information_schema.VIEWS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='inventorytransaction' AND VIEW_DEFINITION LIKE '%inventorytransaction_before_salesworkflow%' AND VIEW_DEFINITION LIKE '%salesworkflowline%'").SingleAsync(ct)==1,"Install the sales workflow stock view migration before posting.",409);
+    Task RequireViews(CancellationToken ct)=>ReportingViewReadiness.RequireSalesWorkflowAsync(db,ct);
     async Task<decimal> OnHand(int company,int item,int location,CancellationToken ct)=>await db.Database.SqlQuery<decimal>($"SELECT COALESCE(SUM(QuantityIn-QuantityOut),0) AS Value FROM inventorytransaction WHERE UserConfigId={company} AND ItemId={item} AND InventoryLocationId={location} AND Status=1").SingleAsync(ct);
     async Task CostEntries(User actor,SalesWorkflowDocument doc,SalesWorkflowLine line,CancellationToken ct)
     {

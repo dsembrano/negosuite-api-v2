@@ -8,7 +8,7 @@ using negosuite_api.Models;
 using Xunit;
 namespace Negosuite.Api.CompatibilityTests;
 
-public class SalesWorkflowTests
+public partial class SalesWorkflowTests
 {
     [Fact] public void Schema_has_company_scoped_idempotency_and_source_indexes()
     {
@@ -26,8 +26,16 @@ public class SalesWorkflowTests
     }
     [PagePreferenceTests.MySqlTheory,InlineData("DELIVERY",false),InlineData("DELIVERY",true),InlineData("INVOICE",false),InlineData("INVOICE",true)]
     public async Task Partial_delivery_invoice_return_and_cancellation_preserve_stock_and_cost(string point,bool cash)
+        =>await VerifySalesFlow(point,cash,false);
+
+    [PagePreferenceTests.MySqlTheory,InlineData("DELIVERY",false),InlineData("DELIVERY",true),InlineData("INVOICE",false),InlineData("INVOICE",true)]
+    public async Task Purchase_view_wrapper_preserves_delivery_invoice_return_and_void(string point,bool cash)
+        =>await VerifySalesFlow(point,cash,true);
+
+    private async Task VerifySalesFlow(string point,bool cash,bool purchaseViews)
     {
         await using var f=await SalesReturnTests.Fixture.Start();await Prepare(f,point);
+        if(purchaseViews)await InstallPurchaseViews(f);
         var order=await f.Send(HttpMethod.Post,"/api/sales-workflow/SO",Order(f,3));var orderId=order.GetProperty("id").GetInt32();var ol=order.GetProperty("lines")[0].GetProperty("id").GetInt32();
         await f.Send(HttpMethod.Post,$"/api/sales-workflow/SO/{orderId}/post",new{version=1});
         var stock=await f.Send(HttpMethod.Get,$"/api/sales-workflow/stock?itemId={f.Base.Item.Id}&inventoryLocationId={f.Location}");Assert.Equal(3,stock.GetProperty("committed").GetDecimal());
@@ -125,6 +133,79 @@ public class SalesWorkflowTests
         foreach(var key in new[]{"sales-quotations","sales-orders","deliveries"}){var saved=await f.Send(HttpMethod.Put,$"/api/me/page-preferences/{key}",new{version=0,columns=new{customerName=false,referenceNo=false}});Assert.False(saved.GetProperty("columns").GetProperty("customerName").GetBoolean());Assert.False(saved.GetProperty("columns").TryGetProperty("referenceNo",out _));var loaded=await f.Send(HttpMethod.Get,$"/api/me/page-preferences/{key}");Assert.Equal(1,loaded.GetProperty("version").GetInt32());}
         f.Actor.UserRole.IsAdmin=false;f.Actor.UserRole.Permission="[]";await f.Db.SaveChangesAsync();await f.Reject(HttpMethod.Get,"/api/me/page-preferences/sales-orders",null,HttpStatusCode.Forbidden);
     }
+    [MySqlFact] public async Task Workflow_print_requires_module_permission_and_returns_saved_scoped_documents()
+    {
+        await using var f=await SalesReturnTests.Fixture.Start();await Prepare(f,"INVOICE");
+        var quotation=await f.Send(HttpMethod.Post,"/api/sales-workflow/QT",Order(f,3));
+        var order=await f.Send(HttpMethod.Post,"/api/sales-workflow/SO",Order(f,3));
+        var orderId=order.GetProperty("id").GetInt32();
+        await f.Send(HttpMethod.Post,$"/api/sales-workflow/SO/{orderId}/post",new{version=1});
+        var delivery=await f.Send(HttpMethod.Post,"/api/sales-workflow/DR",Delivery(f,orderId,order.GetProperty("lines")[0].GetProperty("id").GetInt32(),2));
+        var journalCount=await f.Db.JournalEntries.CountAsync();
+        f.Actor.UserRole.IsAdmin=false;
+        foreach(var (kind,module,row) in new[]{("QT","4101",quotation),("SO","4102",order),("DR","4103",delivery)})
+        {
+            var id=row.GetProperty("id").GetInt32();
+            f.Actor.UserRole.Permission=JsonSerializer.Serialize(new[]{new{moduleId=module,canView=true,canPrint=false}});await f.Db.SaveChangesAsync();
+            await f.Send(HttpMethod.Get,$"/api/sales-workflow/{kind}/{id}");
+            await f.Reject(HttpMethod.Get,$"/api/sales-workflow/{kind}/{id}?print=true",null,HttpStatusCode.Forbidden);
+            f.Actor.UserRole.Permission=JsonSerializer.Serialize(new[]{new{moduleId=module,canView=true,canPrint=true}});await f.Db.SaveChangesAsync();
+            var printed=await f.Send(HttpMethod.Get,$"/api/sales-workflow/{kind}/{id}?print=true");
+            Assert.Equal(row.GetProperty("referenceNo").GetString(),printed.GetProperty("referenceNo").GetString());
+            Assert.Equal(row.GetProperty("amount").GetDecimal(),printed.GetProperty("amount").GetDecimal());
+            Assert.Equal(row.GetProperty("lines").GetArrayLength(),printed.GetProperty("lines").GetArrayLength());
+            Assert.Equal(journalCount,await f.Db.JournalEntries.CountAsync());
+            await f.Reject(HttpMethod.Get,$"/api/sales-workflow/{kind}/2147483647?print=true",null,HttpStatusCode.NotFound);
+        }
+        // A print grant for Delivery cannot be reused for Orders.
+        await f.Reject(HttpMethod.Get,$"/api/sales-workflow/SO/{orderId}?print=true",null,HttpStatusCode.Forbidden);
+        f.Actor.UserRole.IsAdmin=true;
+        var quotationId=quotation.GetProperty("id").GetInt32();
+        var stored=await f.Db.SalesWorkflowDocuments.SingleAsync(d=>d.Id==quotationId);
+        stored.UserConfigId=f.Base.Other.Id;
+        await f.Db.SaveChangesAsync();
+        await f.Reject(HttpMethod.Get,$"/api/sales-workflow/QT/{quotationId}?print=true",null,HttpStatusCode.NotFound);
+    }
+
+    [MySqlFact] public async Task Disconnected_saved_views_do_not_allow_delivery_posting()
+    {
+        await using var f=await SalesReturnTests.Fixture.Start();await Prepare(f,"INVOICE");await InstallPurchaseViews(f);
+        var order=await f.Send(HttpMethod.Post,"/api/sales-workflow/SO",Order(f,3));var oid=order.GetProperty("id").GetInt32();
+        await f.Send(HttpMethod.Post,$"/api/sales-workflow/SO/{oid}/post",new{version=1});
+        var delivery=await f.Send(HttpMethod.Post,"/api/sales-workflow/DR",Delivery(f,oid,order.GetProperty("lines")[0].GetProperty("id").GetInt32(),2));
+        var did=delivery.GetProperty("id").GetInt32();var journals=await f.Db.JournalEntries.CountAsync();
+        // Saved migration views still exist, but the active view no longer includes deliveries.
+        await f.Db.Database.ExecuteSqlRawAsync("CREATE OR REPLACE VIEW inventorytransaction AS SELECT * FROM inventorytransaction_before_salesworkflow");
+        await f.Reject(HttpMethod.Post,$"/api/sales-workflow/DR/{did}/post",new{version=1},HttpStatusCode.Conflict);
+        Assert.Equal(0,(await f.Send(HttpMethod.Get,$"/api/sales-workflow/DR/{did}")).GetProperty("status").GetInt32());
+        Assert.Equal(journals,await f.Db.JournalEntries.CountAsync());Assert.Equal(0,await Net(f));
+    }
+
+    [MySqlFact] public async Task Disconnected_return_views_do_not_allow_posting_or_voiding()
+    {
+        await using var f=await SalesReturnTests.Fixture.Start();await Prepare(f,"INVOICE");await InstallPurchaseViews(f);
+        var draft=await f.Send(HttpMethod.Post,"/api/sales-returns",f.Write(1));var id=draft.GetProperty("id").GetInt32();
+        var salesDefinition=await f.Db.Database.SqlQueryRaw<string>("SELECT VIEW_DEFINITION AS Value FROM information_schema.VIEWS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='salestransaction'").SingleAsync();
+        await f.Db.Database.ExecuteSqlRawAsync("CREATE OR REPLACE VIEW salestransaction AS SELECT * FROM salestransaction_before_salesreturn");
+        await f.Reject(HttpMethod.Post,$"/api/sales-returns/{id}/post",new{version=1},HttpStatusCode.Conflict);
+        Assert.Equal(0,await f.Db.JournalEntries.CountAsync(j=>j.Source=="SRT"));
+        // Restore only the current sales-report definition; do not rerun earlier view migrations.
+        await using(var connection=new MySqlConnection(f.Db.Database.GetConnectionString()))
+        {await connection.OpenAsync();new MySqlScript(connection,"CREATE OR REPLACE VIEW salestransaction AS "+salesDefinition).Execute();}
+        await f.Send(HttpMethod.Post,$"/api/sales-returns/{id}/post",new{version=1});
+        await f.Db.Database.ExecuteSqlRawAsync("CREATE OR REPLACE VIEW inventorytransaction AS SELECT * FROM inventorytransaction_before_salesreturn");
+        await f.Reject(HttpMethod.Post,$"/api/sales-returns/{id}/void",new{version=2,reason="Test missing return stock source"},HttpStatusCode.Conflict);
+        Assert.Equal(1,(await f.Send(HttpMethod.Get,$"/api/sales-returns/{id}")).GetProperty("status").GetInt32());
+    }
+
+    private static async Task InstallPurchaseViews(SalesReturnTests.Fixture f)
+    {
+        var root=Directory.GetCurrentDirectory();while(!File.Exists(Path.Combine(root,"negosuite-api.csproj")))root=Directory.GetParent(root)!.FullName;
+        await using var connection=new MySqlConnection(f.Db.Database.GetConnectionString());await connection.OpenAsync();
+        foreach(var file in new[]{"010_purchase_workflow.sql","011_purchase_workflow_views.sql"})
+            new MySqlScript(connection,await File.ReadAllTextAsync(Path.Combine(root,"Db","migrations",file))).Execute();
+    }
+
     internal static async Task Prepare(SalesReturnTests.Fixture f,string point)
     {
         f.Base.Item.ToSell=true;f.Base.Item.TrackInventory=true;f.Base.Item.AverageCost=80;await f.Db.SaveChangesAsync();

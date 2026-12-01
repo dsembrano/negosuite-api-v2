@@ -15,9 +15,16 @@ public sealed partial class SalesWorkflowService
 {
     public async Task<object> Invoice(User actor,DeliveryInvoiceWrite input,CancellationToken ct)
     {
+        await using var tx=await LockCompanyAsync(db,Company(actor),ct);
+        var result=await InvoiceCore(actor,input,ct);
+        await tx.CommitAsync(ct);
+        return result;
+    }
+    async Task<object> InvoiceCore(User actor,DeliveryInvoiceWrite input,CancellationToken ct,string requestHash=null)
+    {
         Require(input?.Kind is "SI" or "SR","Choose Charge Invoice or Cash Invoice.");Demand(actor,input.Kind,"canCreate");Demand(actor,"DR","canView","canCreate","canEdit");
         Require(Guid.TryParse(input.RequestKey,out _)&&input.Lines is {Count:>0}&&input.Lines.Count<=500,"Supply a request key and delivery quantities.");Date(input.ReferenceDate);if(input.Kind=="SI"){Date(input.DueDate);Require(input.DueDate>=input.ReferenceDate,"Due date precedes invoice date.");}
-        var company=Company(actor);await using var tx=await LockCompanyAsync(db,company,ct);var hash=Hash(input);
+        var company=Company(actor);var hash=requestHash??Hash(input);
         var previous=await db.SalesWorkflowInvoices.AsNoTracking().SingleOrDefaultAsync(i=>i.UserConfigId==company&&i.RequestKey==input.RequestKey,ct);
         if(previous!=null){Require(previous.RequestHash==hash,"Request key was used for another invoice.",409);return new{previous.Kind,Id=previous.InvoiceId,previous.Status,previous.Version};}
         await RequireViews(ct);await Available(actor,"DR",ct);
@@ -85,7 +92,7 @@ public sealed partial class SalesWorkflowService
         await new PostedJournalValidator(db).ValidateAsync(company,(object)si??sr,journals.ToArray(),actor.UserRole,ct);
         foreach(var group in selections.Select((s,n)=>new{s,n}).GroupBy(x=>x.s.Delivery.Id))db.DocumentRelationships.Add(new(){UserConfigId=company,SourceDocumentType="DR",SourceDocumentId=group.Key,TargetDocumentType=input.Kind,TargetDocumentId=invoiceId,Status=1,CreatedDate=now,CreatedByUserId=actor.Id,Lines=group.Select(x=>new DocumentLineRelationship{SourceLineId=x.s.Source.Id,TargetLineId=targetIds[x.n],Quantity=x.s.Slice.Quantity,CreatedDate=now,CreatedByUserId=actor.Id}).ToList()});
         db.SalesWorkflowInvoices.Add(new(){UserConfigId=company,Kind=input.Kind,InvoiceId=invoiceId,RequestKey=input.RequestKey,RequestHash=hash,ReturnSourceJson=JsonConvert.SerializeObject(snapshot),CreatedDate=now,CreatedByUserId=actor.Id});
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return new{Kind=input.Kind,Id=invoiceId,ReferenceNo=number,Status=1,Version=1};
+        await db.SaveChangesAsync(ct);return new{Kind=input.Kind,Id=invoiceId,ReferenceNo=number,Status=1,Version=1};
     }
     public async Task<object> CancelInvoice(User actor,string kind,int id,SalesWorkflowAction input,CancellationToken ct)
     {
