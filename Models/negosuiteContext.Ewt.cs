@@ -5,6 +5,7 @@ namespace negosuite_api.Models
     public partial class negosuiteContext
     {
         public DbSet<SalesEwtCode> SalesEwtCodes { get; set; }
+        public DbSet<ArPrecisionBatch> ArPrecisionBatches { get; set; }
 
         public DbSet<SalesEwtAllocation> SalesEwtAllocations { get; set; }
         public DbSet<SalesEwtCertificate> SalesEwtCertificates { get; set; }
@@ -13,6 +14,12 @@ namespace negosuite_api.Models
         private void ConfigureSalesEwt(ModelBuilder modelBuilder)
         {
 
+            modelBuilder.Entity<ArPrecisionBatch>(entity => {
+                entity.ToTable("arprecisionbatch");
+                entity.Property(e => e.ResultsJson).HasColumnType("longtext");
+                entity.HasIndex(e => new { e.UserConfigId, e.RequestKey }).IsUnique();
+                entity.HasOne<Config>().WithMany().HasForeignKey(e => e.UserConfigId).OnDelete(DeleteBehavior.Restrict);
+            });
             modelBuilder.Entity<SalesEwtCode>(entity =>
             {
                 entity.ToTable("salesewtcode");
