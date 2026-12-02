@@ -105,7 +105,6 @@ namespace negosuite_api.Models
         {
             if (!optionsBuilder.IsConfigured)
             {
-                //optionsBuilder.UseMySQL("server=localhost;port=3306;user=negosuite;password=negosuitepasswd;database=negosuite");
             }
         }
 

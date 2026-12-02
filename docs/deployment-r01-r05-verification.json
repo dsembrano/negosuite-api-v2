@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-02",
+  "deploymentTarget": "API V2 replaces API V1 and continues serving Web V1; Web V2 deferred",
+  "findings": {
+    "R01": "Resolved and verified locally: Linux image builds and production smoke checks pass",
+    "R02": "Resolved: chat controller removed; anonymous/authenticated requests return 404",
+    "R03": "Resolved by withdrawing the AI query controller",
+    "R04": "Resolved by removing model-generated SQL implementation",
+    "R05": "Repository cleanup verified; operational credential rotation and external secret provisioning remain pending"
+  },
+  "container": {
+    "tag": "negosuite-api-v2:r01-r05",
+    "imageId": "sha256:fc3e7ef3a9f4baacd0c33c7759c27e86101d382305ed54c93fdc43429f4933b9",
+    "build": "passed",
+    "runtime": ".NET / ASP.NET Core 10.0.15",
+    "uid": 1654,
+    "checks": {
+      "health": 200,
+      "anonymousCustomers": 401,
+      "productionSwagger": 404,
+      "emptyRefreshRequest": 400,
+      "allSixRemovedRoutes": 404,
+      "localSettingsAndSecretFilesAbsent": true
+    },
+    "pushed": false,
+    "deployed": false
+  },
+  "tests": {
+    "passed": 404,
+    "failed": 0,
+    "skipped": 119,
+    "retirementTestsPassed": 13,
+    "databaseSuiteRerun": false,
+    "reason": "No database schema or business transaction logic changed; database-backed acceptance remains separately scoped"
+  },
+  "webV1": {
+    "productionBuild": "passed",
+    "initialBundleMiB": 4.8,
+    "warning": "3 MB initial warning budget exceeded; CommonJS optimization warning",
+    "retiredAiCallsAndButtonTextAbsentFromGeneratedJs": true,
+    "liveBrowserAcceptance": false,
+    "preExistingUserEditsPreserved": true,
+    "chatFeature": "Source retained but disabled: dashboard redirect and no AI UI",
+    "productionBuildScope": "Build passed before unused chat source files were restored; retained source is not imported by the app route"
+  },
+  "configuration": {
+    "localCredentialsMovedToDevelopmentUserSecrets": true,
+    "userSecretsId": "negosuite-api-v2",
+    "previouslyConfiguredCredentialValuesAbsentFromTrackedV2Files": true,
+    "secretValuesLogged": false,
+    "developmentSingleWebSessionOverrideChanged": false,
+    "liveCredentialRotationPerformed": false
+  },
+  "retained": {
+    "chatTablesAndHistory": true,
+    "chatPersistenceModels": true,
+    "storedRoleFlags": true,
+    "webV2Unchanged": true,
+    "webV1ChatModuleAndServiceSource": true
+  },
+  "outstanding": [
+    "Rotate/revoke old committed credentials and provision external deployment Secret",
+    "Deploy the Web V1 chat-removal update and verify actual browser behavior",
+    "Resolve remaining Web V1 cutover findings, especially R06, R11 and R12"
+  ],
+  "applicationDatabaseAccessed": false,
+  "evidence": {
+    "tests": "bin/r01-r05-verification/r01-r05.trx",
+    "dockerBuild": "bin/r01-r05-docker-final.log",
+    "containerSmoke": "bin/r01-r05-container-tests.log",
+    "webBuild": "../negosuite-api/bin/r01-r05/web-build.log"
+  }
+}

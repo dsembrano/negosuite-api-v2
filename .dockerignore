@@ -12,3 +12,6 @@
 !Models/**
 !Services/
 !Services/**
+
+!Contracts/
+!Contracts/**

@@ -3,6 +3,7 @@ WORKDIR /src
 COPY global.json negosuite-api.csproj ./
 RUN dotnet restore negosuite-api.csproj
 COPY Program.cs Startup.cs ./
+COPY Contracts/ Contracts/
 COPY Controllers/ Controllers/
 COPY Models/ Models/
 COPY Services/ Services/

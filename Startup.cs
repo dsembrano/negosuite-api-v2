@@ -46,16 +46,6 @@ namespace negosuite_api
             }));
 
 
-            // Add HttpClientFactory with custom configuration
-            services.AddHttpClient("DeepSeekClient", client =>
-            {
-                client.BaseAddress = new Uri("https://api.deepseek.com/");
-                client.DefaultRequestHeaders.Add("Accept", "application/json");
-                // Timeout can be configured here if needed
-                client.Timeout = TimeSpan.FromSeconds(180);
-            });
-
-
             services.AddControllers();
 
             services.AddSwaggerGen(c =>

@@ -42,6 +42,16 @@ try {
     $response.Dispose()
     $body.Dispose()
     Write-Output '/api/auth/refresh-access-token: 400'
+    # Removed routes must stay unavailable even with a healthy production host.
+    foreach ($case in @(@('GET', '/api/ai/test'), @('POST', '/api/ai/query'), @('GET', '/api/chats?userId=1'), @('GET', '/api/chats/messages?chatSessionId=retired'), @('PUT', '/api/chats/retired'), @('DELETE', '/api/chats/retired'))) {
+        $request = New-Object Net.Http.HttpRequestMessage((New-Object Net.Http.HttpMethod($case[0])), ($url + $case[1]))
+        if ($case[0] -in @('POST', 'PUT')) { $request.Content = New-Object Net.Http.StringContent('{}', [Text.Encoding]::UTF8, 'application/json') }
+        $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        try {
+            if ([int]$response.StatusCode -ne 404) { throw "Removed AI/chat route is still reachable: $($case[0]) $($case[1])" }
+            Write-Output "$($case[0]) $($case[1]): 404"
+        } finally { $response.Dispose(); $request.Dispose() }
+    }
     $uid = docker exec $name id -u
     if ($LASTEXITCODE -ne 0 -or $uid -eq '0') { throw 'Container must run as a non-root user.' }
     docker exec $name sh -c 'test ! -e /app/appsettings.json && test ! -e /app/appsettings.Development.json && test ! -d /app/DoConfig && test ! -d /app/Db && test ! -d /app/tests'

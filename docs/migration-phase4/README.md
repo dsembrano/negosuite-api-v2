@@ -1,5 +1,7 @@
 # Phase 4: runtime and deployment preparation
 
+Current rollout clarification (2026-12-02): API V2 will replace API V1 while serving Web V1. The historical dedicated-V2-namespace preparation below is a staging reference, not an instruction to move the production API hostname or deploy Web V2. See [R01–R05 deployment notes](../deployment-r01-r05.md) for the current scope.
+
 Updated 2026-09-28. No registry push, namespace creation, secret update, ingress change, or cluster deployment was performed.
 
 Verified: Release publish passed; 13 compatibility cases passed, with the opt-in MySQL case skipped; final Docker build passed; all production container smoke checks passed on .NET/ASP.NET Core 10.0.12 with UID 1654. The four pre-existing compiler warnings remain. Offline Kubernetes rendering and port/probe/namespace checks passed. `verification.json` records the verification boundaries.
@@ -22,7 +24,7 @@ The shared `DoConfig/ingress.yml` still describes existing production services, 
 
 Use `DoConfig/runtime.env.example` as the configuration-key reference, not as a ready-to-use secret. Supply actual values through the selected deployment secret store. Kubernetes expects `negosuite-api-secret` in the chosen V2 namespace.
 
-The API image has no database/JWT/integration credentials. Set the connection string and JWT key/issuer/audience for API operations. Supply SMTP, storage, Metabase and DeepSeek values for their respective features. Existing application settings and the copied secret manifest have not been altered; do not automatically reuse V1 deployment credentials or apply its manifest to the V2 target.
+The API image has no database/JWT/integration credentials. Set the connection string and JWT key/issuer/audience for API operations. Supply SMTP, storage and Metabase values for their respective features. The tracked secret manifest has been removed and tracked settings contain no credentials. Local development credentials use .NET user-secrets. Provision the deployment Secret externally; see ../deployment-r01-r05.md.
 
 TLS must terminate at the chosen ingress/load balancer, which must enforce HTTPS externally. Configure its actual trusted proxy addresses so the application sees the correct original scheme. The container exposes HTTP only and has no server certificate. Health probes use internal HTTP; the existing health endpoint measures application liveness, not database/routine readiness. Cluster HTTPS routing and database readiness remain staging checks.
 

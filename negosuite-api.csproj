@@ -3,6 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>negosuite_api</RootNamespace>
+    <UserSecretsId>negosuite-api-v2</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

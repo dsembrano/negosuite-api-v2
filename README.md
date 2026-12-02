@@ -50,3 +50,5 @@ Sales Receipts and Invoice Payments: [compatibility, SQL pagination/search/sorti
 Bills and Payments: [compatibility, SQL pagination/search/sorting, inventory and payment checks](docs/bills-payments-refactoring.md).
 
 Remaining active transactions: [controller rollout, DTOs, paging, journal lookups and verification](docs/transactions-refactoring.md).
+
+Deployment preparation for API V2 serving Web V1: [R01–R05 changes and remaining release gates](docs/deployment-r01-r05.md). AI/chat is withdrawn; development credentials use .NET user-secrets rather than tracked settings.
