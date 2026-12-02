@@ -89,15 +89,14 @@ namespace negosuite_api.Controllers
                 return Conflict($"Sales Invoice# {salesInvoice.InvoiceNo} already exist.");
             }
 
-            var ewtExisting = await _context.SalesInvoices.AsNoTracking().SingleAsync(e => e.Id == id && e.UserConfigId == CompanyId);
-            try { if (salesInvoice.EwtSelection?.CodeId != null || ewtExisting.SalesEwtCodeId != null) await SalesInvoicePrecision.Prepare(_context, salesInvoice, ewtExisting); await SalesEwtInvoices.Prepare(_context, HttpContext, salesInvoice, ewtExisting); }
-            catch (SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
-            salesInvoice.LastUpdatedDate = DateTime.Now;
-
             if (salesInvoice.Balance < 0)
             {
                 return BadRequest("Invalid amount. Payment already made to this Invoice is more than the new amount.");
             }
+            var ewtExisting = await _context.SalesInvoices.AsNoTracking().SingleAsync(e => e.Id == id && e.UserConfigId == CompanyId);
+            try { await SalesInvoicePrecision.Prepare(_context, salesInvoice, ewtExisting); await SalesEwtInvoices.Prepare(_context, HttpContext, salesInvoice, ewtExisting); }
+            catch (SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
+            salesInvoice.LastUpdatedDate = DateTime.Now;
 
             // Invoice Details
             foreach (var e in salesInvoice.SalesInvoiceDetails.ToList())
@@ -184,7 +183,7 @@ namespace negosuite_api.Controllers
             if (salesInvoice.Id != 0) return BadRequest("New invoice ID must be zero or omitted.");
             var validationError = await invoices.ValidateWriteAsync(CompanyId.Value, null, salesInvoice, HttpContext.RequestAborted);
             if (validationError != null) return BadRequest(validationError);
-            try { if (salesInvoice.EwtSelection?.CodeId != null) await SalesInvoicePrecision.Prepare(_context, salesInvoice); await SalesEwtInvoices.Prepare(_context, HttpContext, salesInvoice); }
+            try { await SalesInvoicePrecision.Prepare(_context, salesInvoice); await SalesEwtInvoices.Prepare(_context, HttpContext, salesInvoice); }
             catch (SalesEwtValidationException ex) { return StatusCode(ex.Status, ex.Message); }
             // check if auto reference number ///////////////////////////////////////////////////////////
             var referenceNo = GetNextTransactionNo(salesInvoice.UserConfigId);

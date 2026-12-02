@@ -150,15 +150,18 @@ public class SalesInvoiceTests
             db.Customers.AddRange(customer, foreignCustomer); db.Items.Add(item); db.Accounts.Add(account); await db.SaveChangesAsync();
             host.Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await ApiHost.MemberTokenAsync(db, company.Id)); host.Client.DefaultRequestHeaders.Add("configUuid", company.Uuid);
             const string path = "/api/sales-invoices";
-            SalesInvoice Invoice(string number) => FixtureJournals.Balance(new SalesInvoice() { UserConfigId = company.Id, CustomerId = customer.Id, InvoiceNo = number, InvoiceDate = DateTime.Today,
-                DueDate = DateTime.Today.AddDays(30), Amount = 100, Balance = 100, Status = 1,
-                SalesInvoiceDetails = new List<SalesInvoiceDetail> { new() { ItemId = item.Id, Quantity = 1, Rate = 100, Amount = 100, Status = 1 } },
+            var ar = new Account {UserConfigId=company.Id,Name="A/R",Code="1200",Category=new AccountCategory {UserConfigId=company.Id,Name="Assets",Type="A"}};
+            db.Accounts.Add(ar);await db.SaveChangesAsync();company.ARTradeAccountId=ar.Id;item.SalesAccountId=account.Id;await db.SaveChangesAsync();
+            SalesInvoice BalanceInvoice(SalesInvoice invoice) {FixtureJournals.Balance(invoice);invoice.JournalEntries.Single(j=>j.Notes==FixtureJournals.Counter).AccountId=ar.Id;return invoice;}
+            SalesInvoice Invoice(string number) => BalanceInvoice(new SalesInvoice() { UserConfigId = company.Id, CustomerId = customer.Id, InvoiceNo = number, InvoiceDate = DateTime.Today,
+                DueDate = DateTime.Today.AddDays(30), Amount = 100.125m, Balance = 100.125m, Status = 1,
+                SalesInvoiceDetails = new List<SalesInvoiceDetail> { new() { ItemId = item.Id, Quantity = 1, Rate = 100.125m, Amount = 100.125m, Status = 1 } },
                 JournalEntries = new List<JournalEntry> { new() { UserConfigId = company.Id, AccountId = account.Id, Amount = 100.125m, Balance = 100.125m, Nature = "C", Source = "SI", Status = 1 } } });
             var input = Invoice("SI-ONE");
             var response = await host.Client.PostAsJsonAsync(path, input);
             Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync()); Assert.NotNull(response.Headers.Location);
             var created = await response.Content.ReadFromJsonAsync<SalesInvoice>();
-            Assert.Equal("SI-ONE", created.InvoiceNo); Assert.Equal(100.12m, Assert.Single(FixtureJournals.Business(created.JournalEntries)).Amount);
+            Assert.Equal("SI-ONE", created.InvoiceNo); Assert.Equal(100.13m, Assert.Single(FixtureJournals.Business(created.JournalEntries)).Amount);
             Assert.Equal(created.InvoiceDate, Assert.Single(FixtureJournals.Business(created.JournalEntries)).JournalDate);
             Assert.Equal(created.InvoiceNo, Assert.Single(FixtureJournals.Business(created.JournalEntries)).ReferenceNo);
             Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PostAsJsonAsync(path, Invoice("SI-ONE"))).StatusCode);
@@ -169,7 +172,7 @@ public class SalesInvoiceTests
             var update = created;
             update.Balance = -1;
             Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.PutAsJsonAsync($"{path}/{created.Id}", update)).StatusCode);
-            update.Balance = 100; update.InvoiceNo = second.InvoiceNo;
+            update.Balance = 100.13m; update.InvoiceNo = second.InvoiceNo;
             Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync($"{path}/{created.Id}", update)).StatusCode);
             update.InvoiceNo = "SI-ONE";
             var ownDetail = Assert.Single(update.SalesInvoiceDetails);
@@ -185,14 +188,16 @@ public class SalesInvoiceTests
             update.CustomerId = customer.Id; update.UserConfigId = other.Id;
             Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync($"{path}/{created.Id}", update)).StatusCode);
             update.UserConfigId = company.Id; update.Balance = 50;
+            Assert.Equal(HttpStatusCode.Conflict, (await host.Client.PutAsJsonAsync($"{path}/{created.Id}", update)).StatusCode);
+            update.Amount = update.Balance = 100.555m;
             ownDetail.Deleted = true; ownJournal.Deleted = true;
-            update.SalesInvoiceDetails.Add(new() { ItemId = item.Id, Quantity = 2, Rate = 50, Amount = 100, Status = 1 });
-            update.JournalEntries.Add(new() { UserConfigId = company.Id, ReferenceNo = update.InvoiceNo, AccountId = account.Id, Amount = 50.555m, Balance = 50.555m, Nature = "C", Source = "SI", Status = 1 });
-            FixtureJournals.Balance(update);
+            update.SalesInvoiceDetails.Add(new() { ItemId = item.Id, Quantity = 2, Rate = 50.2775m, Amount = 100.555m, Status = 1 });
+            update.JournalEntries.Add(new() { UserConfigId = company.Id, ReferenceNo = update.InvoiceNo, AccountId = account.Id, Amount = 100.555m, Balance = 100.555m, Nature = "C", Source = "SI", Status = 1 });
+            BalanceInvoice(update);
             Assert.Equal(HttpStatusCode.NoContent, (await host.Client.PutAsJsonAsync($"{path}/{created.Id}", update)).StatusCode);
             var detail = await host.Client.GetFromJsonAsync<SalesInvoice>($"{path}/{created.Id}");
-            Assert.Equal(100m, detail.Balance); Assert.Equal(2m, Assert.Single(detail.SalesInvoiceDetails).Quantity);
-            Assert.Equal(50.56m, Assert.Single(FixtureJournals.Business(detail.JournalEntries)).Amount);
+            Assert.Equal(100.56m, detail.Balance); Assert.Equal(2m, Assert.Single(detail.SalesInvoiceDetails).Quantity);
+            Assert.Equal(100.56m, Assert.Single(FixtureJournals.Business(detail.JournalEntries)).Amount);
             await db.SalesInvoices.Where(i => i.Id == created.Id).ExecuteUpdateAsync(x => x.SetProperty(i => i.Balance, 50));
             Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.DeleteAsync($"{path}/{created.Id}")).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{path}/{second.Id}")).StatusCode);

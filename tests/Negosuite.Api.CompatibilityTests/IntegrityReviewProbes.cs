@@ -304,7 +304,7 @@ public class IntegrityReviewProbes
 
     [MySqlFact] public async Task Automatic_numbering_rolls_back_on_rejection_and_serializes_concurrent_posts()
     {
-        await using var f=await BillPaymentTests.Fixture.Start();var customer=new Customer{UserConfigId=f.Company.Id,Name="Numbering buyer",Status=true};f.Db.Customers.Add(customer);
+        await using var f=await BillPaymentTests.Fixture.Start();var customer=new Customer{UserConfigId=f.Company.Id,Name="Numbering buyer",Status=true};f.Db.Customers.Add(customer);f.Company.ARTradeAccountId=f.Account.Id;
         f.Company.AutoReferenceNoConfig="{\"autoSIReferenceNo\":true,\"autoSIReferenceNoFormat\":\"########\",\"autoSIReferenceNoPrefix\":\"SEQ-\"}";await f.Db.SaveChangesAsync();
         SalesInvoice Make()=>new(){UserConfigId=f.Company.Id,CustomerId=customer.Id,InvoiceNo="AUTO",InvoiceDate=DateTime.Today,DueDate=DateTime.Today,Status=1,Amount=100,Balance=100,
             JournalEntries=new List<JournalEntry>{Counter(f,100,"D"),Counter(f,100,"C")}};
