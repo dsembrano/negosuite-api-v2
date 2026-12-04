@@ -48,8 +48,10 @@ public class CustomerTests
             db.Configs.AddRange(company, other);
             db.CityMunicipalities.Add(city);
             await db.SaveChangesAsync();
+            var ewtCode = new SalesEwtCode { UserConfigId = company.Id, Code = "DEFAULT", Description = "Fixture EWT", Rate = 1, CreatedDate = DateTime.UtcNow };
+            db.SalesEwtCodes.Add(ewtCode); await db.SaveChangesAsync();
             var first = new Customer { UserConfigId = company.Id, Name = "Same", Tin = "ID-&%_?", Status = true, CreditLimit = 1234.5678m,
-                CreatedDate = new DateTime(2020, 1, 1), CreatedByUserId = 42 };
+                DefaultSalesEwtCodeId = ewtCode.Id, CreatedDate = new DateTime(2020, 1, 1), CreatedByUserId = 42 };
             first.CustomerContacts.Add(new CustomerContact { Name = "Primary", IsPrimary = true, PhoneNo = "0917-123", Email = "primary@example.test" });
             first.CustomerContacts.Add(new CustomerContact { Name = "Delete me", PhoneNo = "0917-123" });
             first.CustomerAddresses.Add(new CustomerAddress { AddressLine1 = "Street", CityMunicipalityId = city.Id, IsBillingAddress = true });
@@ -70,6 +72,8 @@ public class CustomerTests
             var legacy = await host.Client.GetFromJsonAsync<JsonElement>(url);
             Assert.Equal(JsonValueKind.Array, legacy.ValueKind);
             Assert.Equal(new[] { first.Id, second.Id }, legacy.EnumerateArray().Select(c => c.GetProperty("id").GetInt32()));
+            Assert.Equal(ewtCode.Id, legacy[0].GetProperty("defaultSalesEwtCodeId").GetInt32());
+            Assert.Equal(JsonValueKind.Null, legacy[1].GetProperty("defaultSalesEwtCodeId").ValueKind);
             Assert.Equal(1234.5678m, legacy[0].GetProperty("creditLimit").GetDecimal());
             Assert.Equal("Test province", legacy[0].GetProperty("customerAddresses")[0].GetProperty("cityMunicipality").GetProperty("stateProvince").GetProperty("name").GetString());
             Assert.Equal(2, legacy[0].GetProperty("customerContacts").GetArrayLength());
@@ -78,8 +82,10 @@ public class CustomerTests
             Assert.Equal(2, page.GetProperty("totalCount").GetInt32());
             Assert.Equal(2, page.GetProperty("totalPages").GetInt32());
             Assert.Equal(second.Id, page.GetProperty("items")[0].GetProperty("id").GetInt32());
+            Assert.Equal(JsonValueKind.Null, page.GetProperty("items")[0].GetProperty("defaultSalesEwtCodeId").ValueKind);
             var searched = await host.Client.GetFromJsonAsync<JsonElement>(url + "&pageNumber=1&pageSize=1&search=" + Uri.EscapeDataString("ID-&%_?"));
             Assert.Equal(1, searched.GetProperty("totalCount").GetInt32());
+            Assert.Equal(ewtCode.Id, searched.GetProperty("items")[0].GetProperty("defaultSalesEwtCodeId").GetInt32());
             Assert.Equal(first.Id, searched.GetProperty("items")[0].GetProperty("id").GetInt32());
             // Related matches search every child and preserve one result per customer before paging.
             foreach (var term in new[] { "Primary", "primary@example.test", "Street", "Test city", "Test province", "1000" })

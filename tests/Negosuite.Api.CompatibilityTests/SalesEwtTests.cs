@@ -41,7 +41,25 @@ public class SalesEwtTests
   Assert.Equal(2.01m,mixed.GetProperty("expectedEwtAmount").GetDecimal());
   await Json(await client.PutAsJsonAsync($"/api/sales-ewt-codes/{codeId}",new{userConfigId=company,code="EWT01",description="New rate",rate=2,isActive=false,revision=1}));
   saved=await Json(await client.GetAsync($"/api/sales-invoices/{invoiceId}"));Assert.Equal(1,saved.GetProperty("ewtRate").GetDecimal());Assert.Equal(111000,saved.GetProperty("netAmountPayable").GetDecimal());
-  var receipt=new{userConfigId=company,requestKey="ewt-test-key",salesInvoiceId=invoiceId,invoiceRevision=saved.GetProperty("ewtRevision").GetInt32(),customerId=buyer.Id,referenceNo="PR-EWT",referenceDate="2026-12-01",depositToAccountId=cash.Id,paymentModeId=f.Mode.Id,cashAmount=111000,ewtAmount=1000,withholdingAccountId=cwt.Id,responsibilityCenterEntry="[]"};
+  async Task<JsonElement> Unpaid(decimal expected, int revision)
+  {
+   var criteria=Uri.EscapeDataString(JsonSerializer.Serialize(new{userConfigId=company,accountId=f.Account.Id,customerId=buyer.Id}));
+   JsonElement row=default;
+   foreach(var paging in new[]{"","&pageNumber=1&pageSize=200"})
+   {
+    var response=await Json(await client.GetAsync("/api/journal-entries/unpaid-invoices?criteria="+criteria+paging));
+    var rows=paging==""?response:response.GetProperty("items");
+    row=rows.EnumerateArray().Single(r=>r.GetProperty("salesInvoiceId").GetInt32()==invoiceId);
+    Assert.True(row.GetProperty("hasEwt").GetBoolean());
+    Assert.Equal(revision,row.GetProperty("ewtRevision").GetInt32());
+    Assert.Equal(revision,row.GetProperty("ewtInvoiceRevision").GetInt32());
+    Assert.Equal(expected,row.GetProperty("remainingEwt").GetDecimal());
+    Assert.Equal(expected,row.GetProperty("remainingExpectedEwt").GetDecimal());
+   }
+   return row;
+  }
+  var unpaid=await Unpaid(1000,saved.GetProperty("ewtRevision").GetInt32());
+  var receipt=new{userConfigId=company,requestKey="ewt-test-key",salesInvoiceId=invoiceId,invoiceRevision=unpaid.GetProperty("ewtRevision").GetInt32(),customerId=buyer.Id,referenceNo="PR-EWT",referenceDate="2026-12-01",depositToAccountId=cash.Id,paymentModeId=f.Mode.Id,cashAmount=111000,ewtAmount=unpaid.GetProperty("remainingEwt").GetDecimal(),withholdingAccountId=cwt.Id,responsibilityCenterEntry="[]"};
   var paid=await Json(await client.PostAsJsonAsync("/api/sales-invoice-payments/ewt",receipt));var receiptId=paid.GetProperty("id").GetInt32();Assert.Equal(1000,paid.GetProperty("confirmedEwtAmount").GetDecimal());
   Assert.Equal(receiptId,(await Json(await client.PostAsJsonAsync("/api/sales-invoice-payments/ewt",receipt))).GetProperty("id").GetInt32());
   db.ChangeTracker.Clear();Assert.Equal(0,(await db.SalesInvoices.FindAsync(invoiceId)).Balance);Assert.Equal(0,(await db.JournalEntries.FindAsync(arId)).Balance);Assert.Single(await db.SalesEwtAllocations.ToArrayAsync());Assert.Equal("Pending",Assert.Single(await db.SalesEwtCertificates.ToArrayAsync()).Status);
@@ -49,6 +67,7 @@ public class SalesEwtTests
   var edited=await Json(await client.PutAsJsonAsync($"/api/sales-invoice-payments/{receiptId}/ewt",new{userConfigId=company,requestKey="edit-key",allocationRevision=allocation.GetProperty("revision").GetInt32(),customerId=buyer.Id,referenceNo="PR-EWT",referenceDate="2026-12-01",depositToAccountId=cash.Id,paymentModeId=f.Mode.Id,cashAmount=50000,responsibilityCenterEntry="[]",lines=new[]{new{journalEntryId=arId,invoiceRevision=state.GetProperty("invoiceRevision").GetInt32(),cashAmount=50000,adjustmentAmount=500,adjustmentNature="D",adjustmentAccountId=cwt.Id,isEwt=true}}}));
   db.ChangeTracker.Clear();Assert.Equal(61500,(await db.SalesInvoices.FindAsync(invoiceId)).Balance);Assert.Equal(500,edited.GetProperty("confirmedEwtAmount").GetDecimal());
   var latest=await Json(await client.GetAsync($"/api/sales-invoices/{invoiceId}"));
+  await Unpaid(500,latest.GetProperty("ewtRevision").GetInt32());
   var excess=await client.PostAsJsonAsync("/api/sales-invoice-payments/ewt",new{userConfigId=company,requestKey="excess",salesInvoiceId=invoiceId,invoiceRevision=latest.GetProperty("ewtRevision").GetInt32(),customerId=buyer.Id,referenceNo="PR-EXCESS",referenceDate="2026-12-01",cashAmount=0,ewtAmount=501,withholdingAccountId=cwt.Id});
   Assert.Equal(HttpStatusCode.BadRequest,excess.StatusCode);Assert.Contains("remaining",await excess.Content.ReadAsStringAsync());
   var rev=edited.GetProperty("ewtAllocations")[0].GetProperty("revision").GetInt32();var deleted=await client.DeleteAsync($"/api/sales-invoice-payments/{receiptId}/ewt?userConfigId={company}&revision={rev}");Assert.True(deleted.IsSuccessStatusCode,await deleted.Content.ReadAsStringAsync());

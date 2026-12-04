@@ -35,7 +35,7 @@ public sealed class JournalLookupService
             var rows = query.Where(j => j.Nature == "D" && j.AccountId == filter.AccountId && j.CustomerId == filter.CustomerId)
                 .Select(j => new UnpaidInvoiceDto { SalesInvoiceId = j.SalesInvoiceId,
                     HasEwt = db.SalesInvoices.Any(i => i.Id == j.SalesInvoiceId && i.UserConfigId == company && i.SalesEwtCodeId != null),
-                    EwtInvoiceRevision = db.SalesInvoices.Where(i => i.Id == j.SalesInvoiceId && i.UserConfigId == company).Select(i => i.EwtRevision).FirstOrDefault(),
+                    EwtRevision = db.SalesInvoices.Where(i => i.Id == j.SalesInvoiceId && i.UserConfigId == company).Select(i => (int?)i.EwtRevision).FirstOrDefault(),
                     RemainingExpectedEwt = (db.SalesInvoices.Where(i => i.Id == j.SalesInvoiceId && i.UserConfigId == company).Select(i => i.ExpectedEwtAmount).FirstOrDefault() ?? 0) - (db.SalesEwtAllocations.Where(a => a.SalesInvoiceId == j.SalesInvoiceId && a.Status == "Confirmed").Sum(a => (decimal?)a.Amount) ?? 0),
                     JournalEntryId = j.Id, InvoiceNo = j.ReferenceNo, InvoiceDate = j.JournalDate, DueDate = j.DueDate, Amount = j.Amount, Balance = j.Balance });
             if (term != null) rows = rows.Where(j => j.InvoiceNo.Contains(term));

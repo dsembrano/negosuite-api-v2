@@ -71,7 +71,21 @@ public class OtherTransactionTests
             var criteria = Uri.EscapeDataString(JsonSerializer.Serialize(new { accountId = kind == "unpaid-bills" ? f.Account.Id : seed.Receivable.Id, customerId = seed.Customer.Id, supplierId = f.Supplier.Id }));
             var url = "/api/journal-entries/" + kind + "?criteria=" + criteria;
             var rows = await f.Host.Client.GetFromJsonAsync<JsonElement>(url); Assert.Single(rows.EnumerateArray());
-            Assert.Equal(kind == "unapplied-ar-credits" ? 10 : 6, rows[0].EnumerateObject().Count());
+            var required = kind == "unpaid-invoices"
+                ? new[] { "journalEntryId", "invoiceNo", "invoiceDate", "dueDate", "amount", "balance", "salesInvoiceId", "hasEwt", "ewtRevision", "remainingEwt", "ewtInvoiceRevision", "remainingExpectedEwt" }
+                : kind == "unpaid-bills"
+                    ? new[] { "journalEntryId", "billNo", "billDate", "dueDate", "amount", "balance" }
+                    : new[] { "id", "referenceNo", "referenceDate", "dueDate", "amount", "balance", "customerId", "customerName", "source", "sourceName" };
+            foreach (var field in required) Assert.True(rows[0].TryGetProperty(field, out _), "Missing contract field: " + field);
+            if (kind == "unpaid-invoices")
+            {
+                Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("salesInvoiceId").ValueKind);
+                Assert.Equal(JsonValueKind.Null, rows[0].GetProperty("ewtRevision").ValueKind);
+                Assert.Equal(0, rows[0].GetProperty("ewtInvoiceRevision").GetInt32());
+                Assert.False(rows[0].GetProperty("hasEwt").GetBoolean());
+                Assert.Equal(0, rows[0].GetProperty("remainingEwt").GetDecimal());
+                Assert.Equal(0, rows[0].GetProperty("remainingExpectedEwt").GetDecimal());
+            }
             var page = await f.Host.Client.GetFromJsonAsync<JsonElement>(url + "&pageNumber=1&pageSize=1&sortBy=balance&sortDirection=desc");
             Assert.Equal(1, page.GetProperty("totalCount").GetInt32()); Assert.Single(page.GetProperty("items").EnumerateArray());
             var fields = kind == "unpaid-invoices" ? new[] { "invoiceNo", "invoiceDate", "dueDate", "amount", "balance" } : kind == "unpaid-bills" ? new[] { "billNo", "billDate", "dueDate", "amount", "balance" } : new[] { "referenceNo", "referenceDate", "dueDate", "amount", "balance", "customerName", "source", "sourceName" };

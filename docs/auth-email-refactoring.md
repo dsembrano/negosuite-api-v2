@@ -34,7 +34,7 @@ New registration, reset and change-password requests use the same policy: 8-250 
 
 The previous anonymous reset endpoint accepted an email and replacement password without verifying a link. It now requires a matching, open, unexpired `password-reset` log and consumes that log atomically. Concurrent requests using the same identifier have only one successful result. Wrong-action, wrong-email, expired and consumed links cannot reset a password.
 
-The inspected V1 reset form currently omits the identifier. Add it to the existing payload:
+Implemented in Web V1 on 2 December 2026: the reset form includes the URL identifier after link validation. See `web-v1-compatibility-r06-r07-r12.md` for verification. The payload is:
 
 ```typescript
 const credential = {

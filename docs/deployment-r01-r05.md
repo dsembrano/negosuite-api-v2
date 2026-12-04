@@ -51,3 +51,5 @@ This change does not close R06 (reset identifier), R07 (customer-list EWT defaul
 ## Verification record
 
 See `deployment-r01-r05-verification.json` for checks actually run. Targeted retirement tests cover anonymous/authenticated 404 responses and Swagger exclusion without a reachable database. Container smoke tests include all six removed routes. Live Web V1 and rotated-secret acceptance remain separate gates.
+
+Subsequent compatibility fixes: see [R06/R07/R12 follow-up](web-v1-compatibility-r06-r07-r12.md), including the targeted R13 regression correction. The scope boundary above describes the original R01-R05 change.

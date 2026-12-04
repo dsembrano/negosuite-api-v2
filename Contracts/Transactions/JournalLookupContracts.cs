@@ -17,7 +17,10 @@ public sealed class UnpaidInvoiceDto
 {
     public int? SalesInvoiceId { get; set; }
     public bool HasEwt { get; set; }
-    public int EwtInvoiceRevision { get; set; }
+    // Preserve V1 names and its null revision for journals without an invoice.
+    public int? EwtRevision { get; set; }
+    public decimal RemainingEwt => RemainingExpectedEwt;
+    public int EwtInvoiceRevision { get => EwtRevision ?? 0; set => EwtRevision = value; }
     public decimal RemainingExpectedEwt { get; set; }
 
     public int JournalEntryId { get; set; }

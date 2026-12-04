@@ -30,6 +30,7 @@ public sealed class CustomerService
             Tin = c.Tin,
             Status = c.Status,
             TaxRateId = c.TaxRateId,
+            DefaultSalesEwtCodeId = c.DefaultSalesEwtCodeId,
             TaxRateName = c.TaxRate.Name,
             PaymentTermId = c.PaymentTermId,
             PaymentTermName = c.PaymentTerm.Name,
