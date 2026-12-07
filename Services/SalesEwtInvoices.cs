@@ -33,7 +33,13 @@ namespace negosuite_api.Services
                     throw new SalesEwtValidationException("An invoice VAT code does not belong to this company.");
                 var vatRate = tax?.Rate ?? 0m;
                 if (vatRate < 0) throw new SalesEwtValidationException("Negative VAT rates cannot be used for sales EWT.");
-                var amount = Money(line.Quantity * line.Rate);
+                var exactAmount = line.Quantity * line.Rate;
+                var amount = Money(exactAmount);
+                // Web V1's toFixed(2) can round a half-cent product down. Accept
+                // only the adjacent cent at that exact midpoint, then validate
+                // discount, VAT and invoice reconciliation against that amount.
+                if (amount - exactAmount == .005m && line.Amount == amount - .01m)
+                    amount = line.Amount;
                 var unroundedBase = invoice.IsTaxExclusive == true ? amount : amount / (1m + vatRate / 100m);
                 var beforeDiscount = Money(unroundedBase);
                 decimal DiscountFor(decimal basis)
